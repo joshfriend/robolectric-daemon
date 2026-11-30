@@ -37,7 +37,12 @@ class WorkerMain private constructor(private val supportClasspath: List<URL>) {
           val active = checkNotNull(base)
           val projectLoader = active.newEpoch(projectEntries)
           val counts =
-            WorkerExecution.execute(active, request.systemPropertiesMap, events) {
+            WorkerExecution.execute(
+              active,
+              request.systemPropertiesMap,
+              request.environmentMap,
+              events,
+            ) {
               active.runtime.execute(projectLoader, next, request.includesList, events)
             }
           previous.copy(tests = counts[0], failures = counts[1])

@@ -29,7 +29,17 @@ object DaemonContract {
     const val ARGUMENT_COUNT = "argumentCount"
     const val ARGUMENT_PREFIX = "argument."
     const val ENVIRONMENT_PREFIX = "environment."
-    const val ENVIRONMENT_IDENTITY = "environmentIdentity"
+
+    private val LAUNCH_ENVIRONMENT =
+      setOf("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "TZ", "LANG")
+    private val LAUNCH_ENVIRONMENT_PREFIXES = listOf("LC_", "LD_", "DYLD_", "MALLOC")
+
+    /**
+     * Whether the JVM or native loader reads [name] only at process startup. Changing one restarts
+     * the worker; every other variable is applied to the next request.
+     */
+    fun isLaunchEnvironment(name: String): Boolean =
+      name in LAUNCH_ENVIRONMENT || LAUNCH_ENVIRONMENT_PREFIXES.any(name::startsWith)
   }
 
   object Classpath {

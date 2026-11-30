@@ -2,7 +2,6 @@ package com.fueledbycaffeine.robolectricdaemon
 
 import com.fueledbycaffeine.robolectricdaemon.DaemonContract.Launch
 import com.fueledbycaffeine.robolectricdaemon.DaemonContract.Request
-import java.nio.charset.StandardCharsets
 import java.util.Properties
 import org.gradle.api.Action
 import org.gradle.api.Task
@@ -56,18 +55,6 @@ internal class DaemonArguments(
     test.environment.forEach { (key, value) ->
       properties.setProperty("${Launch.ENVIRONMENT_PREFIX}$key", value.toString())
     }
-    val configuredEnvironment =
-      test.environment
-        .filter { (key, value) -> value.toString() != System.getenv(key) }
-        .toSortedMap()
-    properties.setProperty(
-      Launch.ENVIRONMENT_IDENTITY,
-      digest(
-        configuredEnvironment.entries
-          .joinToString("\n") { "${it.key}=${it.value}" }
-          .toByteArray(StandardCharsets.UTF_8)
-      ),
-    )
     directory.toPath().resolve(Launch.FILE).writePropertiesAtomically(properties)
   }
 }

@@ -22,10 +22,14 @@ internal object WorkerExecution {
   private val logger = Logger.getLogger(WorkerExecution::class.java.name)
   private val temporaryDirectory = Path.of(System.getProperty("java.io.tmpdir"))
 
-  /** Runs with the request's system properties and output capture, restoring JVM-global state. */
+  /**
+   * Runs with the request's system properties, environment and output capture, restoring JVM-global
+   * state.
+   */
   fun execute(
     base: WorkerBase,
     requestProperties: Map<String, String>,
+    requestEnvironment: Map<String, String>,
     events: Consumer<WorkerEvent>,
     body: () -> IntArray,
   ): IntArray {
@@ -46,6 +50,7 @@ internal object WorkerExecution {
     System.setOut(out)
     System.setErr(err)
     System.setProperties(properties)
+    Environment.replace(requestEnvironment)
     // Robolectric builds its sandbox loaders from the context loader's URLs and parent.
     Thread.currentThread().contextClassLoader = base.loader
     try {
@@ -64,6 +69,7 @@ internal object WorkerExecution {
       Locale.setDefault(Locale.Category.FORMAT, formatLocale)
       TimeZone.setDefault(zone)
       HttpsURLConnection.setDefaultHostnameVerifier(hostnameVerifier)
+      Environment.replace(Environment.launch)
       System.setProperties(original)
       System.setOut(stdout)
       System.setErr(stderr)
@@ -115,4 +121,40 @@ internal object WorkerExecution {
       logger.log(Level.WARNING, "Could not list worker temp files", e)
       emptySet()
     }
+
+  /**
+   * Swaps the JDK maps behind `System.getenv()`, which `ProcessBuilder` also copies. The native
+   * process environment keeps its launch values, so variables the JVM or loader reads only at
+   * startup restart the worker instead (see `DaemonContract.Launch.isLaunchEnvironment`).
+   */
+  internal object Environment {
+    val launch: Map<String, String> = HashMap(System.getenv())
+
+    private val maps: List<MutableMap<String, String>> by lazy {
+      val type = Class.forName("java.lang.ProcessEnvironment")
+      val unmodifiable = checkNotNull(staticField(type, "theUnmodifiableEnvironment"))
+      // Unix: an unmodifiable view of a String-keyed copy. Windows: theEnvironment itself.
+      val backing =
+        unmodifiable.javaClass.getDeclaredField("m").apply { isAccessible = true }.get(unmodifiable)
+      @Suppress("UNCHECKED_CAST")
+      listOfNotNull(backing, staticField(type, "theCaseInsensitiveEnvironment")).map {
+        it as MutableMap<String, String>
+      }
+    }
+
+    fun replace(values: Map<String, String>) {
+      if (System.getenv() == values) return
+      for (map in maps) {
+        map.clear()
+        map.putAll(values)
+      }
+    }
+
+    private fun staticField(owner: Class<*>, name: String): Any? =
+      try {
+        owner.getDeclaredField(name).apply { isAccessible = true }.get(null)
+      } catch (_: NoSuchFieldException) {
+        null
+      }
+  }
 }

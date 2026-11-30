@@ -30,7 +30,7 @@ detekt {
 }
 
 dependencies {
-  implementation(project(":junit-platform-engine"))
+  implementation(project(":robolectric-daemon-junit-engine"))
   implementation("org.jetbrains.kotlin:kotlin-stdlib:${libs.versions.kotlin.get()}")
   compileOnly(libs.agp.api)
   detektPlugins(libs.detekt.gradle.rules)
@@ -70,7 +70,7 @@ gradleTestKitSupport {
 }
 
 tasks.named("functionalTest") {
-  dependsOn(":worker:installForFunctionalTest", ":sandbox:installForFunctionalTest", ":protocol:installForFunctionalTest", ":junit-platform-engine:installForFunctionalTest")
+  dependsOn(":worker:installForFunctionalTest", ":sandbox:installForFunctionalTest", ":protocol:installForFunctionalTest", ":robolectric-daemon-junit-engine:installForFunctionalTest")
 }
 
 tasks.withType(ValidatePlugins).configureEach { enableStricterValidation.set(true) }

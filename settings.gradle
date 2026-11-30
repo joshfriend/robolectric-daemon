@@ -22,7 +22,8 @@ if (file("../detekt-gradle-rules").isDirectory()) {
 
 rootProject.name = "robolectric-daemon"
 
-include(":junit-platform-engine")
+// Avoid colliding with JUnit's own junit-platform-engine in launcher classpath scans.
+include(":robolectric-daemon-junit-engine")
 include(":plugin")
 include(":protocol")
 include(":sandbox")

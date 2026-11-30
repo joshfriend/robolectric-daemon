@@ -38,10 +38,14 @@ class RuntimeArtifactsFunctionalTest {
       .appendText(
         """
 
-        configurations.named('robolectricDaemonWorkerDependencies') {
-          dependencies.clear()
-          dependencies.add(project.dependencies.create(project.files('runtime/worker.jar', 'runtime/protocol.jar')))
-          dependencies.add(project.dependencies.create('org.jetbrains.kotlin:kotlin-stdlib:${KotlinVersion.CURRENT}'))
+        configurations.matching {
+          it.name == 'robolectricDaemonDebugUnitTestWorkerDependencies'
+        }.configureEach {
+          withDependencies {
+            clear()
+            add(project.dependencies.create(project.files('runtime/worker.jar', 'runtime/protocol.jar')))
+            add(project.dependencies.create('org.jetbrains.kotlin:kotlin-stdlib:${KotlinVersion.CURRENT}'))
+          }
         }
         """
           .trimIndent()
@@ -94,10 +98,9 @@ class RuntimeArtifactsFunctionalTest {
       .appendText(
         """
 
-        configurations.matching { it.name in [
-          'robolectricDaemonWorkerClasspath', 'robolectricDaemonSandboxClasspath',
-          'robolectricDaemonEngineClasspath'
-        ] }.configureEach {
+        configurations.matching {
+          it.name.startsWith('robolectricDaemon') && it.name.endsWith('Classpath')
+        }.configureEach {
           incoming.beforeResolve { throw new GradleException('Unexpected runtime resolution') }
         }
         """

@@ -1,6 +1,7 @@
 package com.fueledbycaffeine.robolectricdaemon
 
 import org.gradle.api.Project
+import org.gradle.api.artifacts.Configuration
 import org.gradle.api.attributes.Category
 import org.gradle.api.attributes.LibraryElements
 import org.gradle.api.attributes.Usage
@@ -14,13 +15,24 @@ internal class WorkerClasspath(
   val engine: FileCollection,
 ) {
   companion object {
-    fun create(project: Project, enabled: Provider<Boolean>): WorkerClasspath {
+    fun create(
+      project: Project,
+      enabled: Provider<Boolean>,
+      variant: String,
+      testRuntime: Configuration,
+    ): WorkerClasspath {
       // A configuration-time decision keeps disabled configurations out of the cached task graph.
       val active = enabled.get()
       return WorkerClasspath(
-        configuration(project, "Worker", "worker", active),
-        configuration(project, "Sandbox", "sandbox", active),
-        configuration(project, "Engine", "junit-platform-engine", active),
+        configuration(project, "${variant}Worker", "worker", active),
+        configuration(project, "${variant}Sandbox", "sandbox", active, testRuntime),
+        configuration(
+          project,
+          "${variant}Engine",
+          "robolectric-daemon-junit-engine",
+          active,
+          testRuntime,
+        ),
       )
     }
 
@@ -29,6 +41,7 @@ internal class WorkerClasspath(
       role: String,
       module: String,
       enabled: Boolean,
+      testRuntime: Configuration? = null,
     ): FileCollection {
       val dependencies =
         project.configurations.dependencyScope("robolectricDaemon${role}Dependencies")
@@ -39,6 +52,8 @@ internal class WorkerClasspath(
       val classpath =
         project.configurations.resolvable("robolectricDaemon${role}Classpath") {
           it.extendsFrom(dependencies)
+          // These JARs share a loader with the test runtime; their JUnit versions must agree.
+          if (testRuntime != null) it.shouldResolveConsistentlyWith(testRuntime)
           it.attributes { attributes ->
             attributes.attribute(
               Usage.USAGE_ATTRIBUTE,

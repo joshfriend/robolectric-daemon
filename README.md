@@ -78,7 +78,7 @@ flowchart TB
   end
 
   subgraph client["Disposable test JVM"]
-    engine[":junit-platform-engine<br/>Vintage discovery and remote execution"]
+    engine[":robolectric-daemon-junit-engine<br/>Vintage discovery and remote execution"]
     queue["Shared class-group queue"]
     engine --> queue
   end
@@ -106,7 +106,7 @@ The engine uses JUnit Vintage for local discovery. Workers only execute selected
 sequenceDiagram
   autonumber
   participant G as Gradle + :plugin
-  participant E as :junit-platform-engine (disposable test JVM)
+  participant E as :robolectric-daemon-junit-engine (disposable test JVM)
   participant W as :worker (persistent JVMs)
   participant S as :sandbox / JUnit / Robolectric
 
@@ -255,7 +255,7 @@ The build includes plugin validation and functional tests. Detekt tasks require 
 The implementation is split across five projects:
 
 - `:plugin` integrates with Android Gradle Plugin and configures test tasks.
-- `:junit-platform-engine` uses Vintage to discover JUnit 3/4 tests and forwards execution to workers.
+- `:robolectric-daemon-junit-engine` uses Vintage to discover JUnit 3/4 tests and forwards execution to workers.
 - `:worker` manages persistent worker processes.
 - `:sandbox` executes JUnit 3/4 tests through Vintage, including Robolectric tests.
 - `:protocol` defines messages shared between the engine and workers.

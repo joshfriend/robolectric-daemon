@@ -205,7 +205,7 @@ class WorkerLifecycleFunctionalTest {
       assertWithMessage(identity).that(identity).contains("property late.prop=yes")
       assertWithMessage(identity).that(identity).doesNotContain("roborazzi.")
       assertWithMessage(identity).that(identity).doesNotContain("org.gradle.")
-      assertWithMessage(identity).that(identity).doesNotContain("robolectric.daemon.")
+      assertWithMessage(identity).that(identity).doesNotContain("property robolectric.daemon.")
 
       // Neither a rerun nor a different roborazzi.* mode restarts the worker.
       val verify = project.build(test, "--tests", filter, "--rerun", "-Pmode=verify")
@@ -229,6 +229,32 @@ class WorkerLifecycleFunctionalTest {
             .readText()
         )
         .contains("recorded revision")
+    } finally {
+      project.build(":lib:stopRobolectricDaemon")
+    }
+  }
+
+  @Test
+  fun `configured idle timeout retires workers`() {
+    val project = DaemonProject().build()
+    try {
+      val result = project.build(test, "--rerun", "-Probolectric.daemon.idleTimeoutSeconds=1")
+      assertThat(result.workerPids).isNotEmpty()
+      val deadline = System.nanoTime() + 10_000_000_000L
+      while (
+        result.workerPids.any { ProcessHandle.of(it).map(ProcessHandle::isAlive).orElse(false) } &&
+          System.nanoTime() < deadline
+      ) {
+        Thread.sleep(100)
+      }
+      for (pid in result.workerPids) {
+        assertWithMessage("worker $pid did not retire after idle timeout")
+          .that(ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false))
+          .isFalse()
+      }
+      val invalid =
+        project.buildAndFail(test, "--rerun", "-Probolectric.daemon.idleTimeoutSeconds=0")
+      assertThat(invalid.output).contains("robolectric.daemon.idleTimeoutSeconds must be between")
     } finally {
       project.build(":lib:stopRobolectricDaemon")
     }

@@ -16,6 +16,7 @@ import java.net.Socket
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
+import java.time.Duration
 import java.util.Properties
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
@@ -30,6 +31,29 @@ import org.junit.jupiter.api.io.TempDir
 
 class WorkerServerTest {
   @TempDir lateinit var directory: Path
+
+  @Test
+  fun `idle timeout does not interrupt an active execution`() {
+    withServer(
+      idleTimeout = Duration.ofMillis(200),
+      run = { session ->
+        Thread.sleep(400)
+        session.emit(WorkerEvent.newBuilder().setCompleted(Completed.getDefaultInstance()).build())
+      },
+    ) { worker ->
+      connect(worker).use { socket ->
+        send(
+          socket,
+          ClientMessage.newBuilder()
+            .setToken(TOKEN)
+            .setRun(RunRequest.getDefaultInstance())
+            .build(),
+        )
+        assertTrue(Protocol.readEvent(DataInputStream(socket.getInputStream())).hasCompleted())
+      }
+      ping(worker)
+    }
+  }
 
   @Test
   fun `publishes discovery state and acknowledges ping and stop`() {
@@ -201,11 +225,12 @@ class WorkerServerTest {
   }
 
   private fun withServer(
+    idleTimeout: Duration = Duration.ofHours(1),
     run: (WorkerRunSession) -> Unit = { throw AssertionError("Unexpected run request") },
     body: (Properties) -> Unit,
   ) {
     val state = directory.resolve(Worker.FILE)
-    val task = FutureTask { WorkerServer(state, "identity", TOKEN).serve(run) }
+    val task = FutureTask { WorkerServer(state, "identity", TOKEN, idleTimeout).serve(run) }
     thread(name = "WorkerServerTest", isDaemon = true) { task.run() }
     try {
       val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)

@@ -34,7 +34,6 @@ class RobolectricDaemonPlugin : Plugin<Project> {
             .map { !it }
         )
     val stateDirectory = project.layout.buildDirectory.dir("robolectric-daemon")
-    val workerClasspath = WorkerClasspath.create(project, enabled)
     project.tasks.register("stopRobolectricDaemon", StopDaemonTask::class.java) { task ->
       task.group = "verification"
       task.description = "Stops this module's persistent Robolectric test workers."
@@ -46,7 +45,7 @@ class RobolectricDaemonPlugin : Plugin<Project> {
         val hostTests = (variant as? HasHostTests)?.hostTests.orEmpty()
         val unitTest = hostTests[HostTestBuilder.UNIT_TEST_TYPE]
         if (unitTest != null) {
-          project.register(variant.name, unitTest, stateDirectory, enabled, workerClasspath)
+          project.register(variant.name, unitTest, stateDirectory, enabled)
         }
       }
     }
@@ -57,10 +56,11 @@ class RobolectricDaemonPlugin : Plugin<Project> {
     hostTest: HostTest,
     stateDirectory: Provider<Directory>,
     enabled: Provider<Boolean>,
-    workerClasspath: WorkerClasspath,
   ) {
     val project = this
     val suffix = variantName.replaceFirstChar(Char::uppercaseChar) + "UnitTest"
+    val workerClasspath =
+      WorkerClasspath.create(project, enabled, suffix, hostTest.runtimeConfiguration)
     // AGP's name for the variant's unit test task, which it registers after this callback.
     val testName = "test$suffix"
     val directory = stateDirectory.map { it.dir(testName) }

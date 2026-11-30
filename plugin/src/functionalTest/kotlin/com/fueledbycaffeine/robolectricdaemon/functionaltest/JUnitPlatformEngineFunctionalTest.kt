@@ -7,15 +7,93 @@ import com.fueledbycaffeine.robolectricdaemon.functionaltest.fixtures.DaemonProj
 import com.fueledbycaffeine.robolectricdaemon.functionaltest.fixtures.DaemonProject.Companion.production
 import com.fueledbycaffeine.robolectricdaemon.functionaltest.fixtures.build
 import com.fueledbycaffeine.robolectricdaemon.functionaltest.fixtures.buildAndFail
+import com.fueledbycaffeine.robolectricdaemon.functionaltest.fixtures.configurationCacheReused
 import com.fueledbycaffeine.robolectricdaemon.functionaltest.fixtures.file
 import com.fueledbycaffeine.robolectricdaemon.functionaltest.fixtures.workerPids
 import com.fueledbycaffeine.robolectricdaemon.functionaltest.fixtures.write
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.NullSource
+import org.junit.jupiter.params.provider.ValueSource
 
 class JUnitPlatformEngineFunctionalTest {
   private val test = ":lib:testDebugUnitTest"
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = ["6.1.3"])
+  fun `Develocity predictive selection runs tests on warm workers`(junitVersion: String?) {
+    val project = DaemonProject().build()
+    val settings = project.file("settings.gradle")
+    settings.writeText(
+      settings
+        .readText()
+        .replace(
+          "plugins {",
+          "plugins {\n  id 'com.gradle.develocity' version '4.6.1'",
+        )
+    )
+    settings.appendText(
+      """
+
+      develocity {
+        server = 'https://127.0.0.1:1'
+        buildScan { publishing.onlyIf { false } }
+      }
+      """
+        .trimIndent()
+    )
+    val junitDependencies =
+      if (junitVersion == null) ""
+      else
+        """
+        dependencies {
+          testImplementation platform('org.junit:junit-bom:$junitVersion')
+          testRuntimeOnly 'org.junit.vintage:junit-vintage-engine'
+          testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+        }
+        """
+          .trimIndent()
+    project
+      .file("lib/build.gradle")
+      .appendText(
+        """
+
+        $junitDependencies
+        def pts = providers.gradleProperty('pts').map { it.toBoolean() }.orElse(true)
+        tasks.withType(Test).configureEach {
+          useJUnit()
+          develocity.predictiveTestSelection.enabled = pts
+        }
+        """
+          .trimIndent()
+      )
+    try {
+      val first = project.build(test, "--rerun")
+      assertWithMessage(first.output).that(first.output).contains("2 tests, 0 failed")
+      assertThat(first.workerPids).isNotEmpty()
+      assertThat(
+          project
+            .file("lib/build/test-results/testDebugUnitTest/TEST-com.example.lib.SandboxTest.xml")
+            .readText()
+        )
+        .contains("failures=\"0\"")
+      val cached = project.build(test, "--rerun")
+      assertThat(cached.configurationCacheReused).isTrue()
+      assertWithMessage(cached.output).that(cached.output).contains("2 tests, 0 failed")
+      assertThat(cached.workerPids).isEqualTo(first.workerPids)
+      val filtered = project.build(test, "--rerun", "--tests", "*SandboxTest")
+      assertWithMessage(filtered.output).that(filtered.output).contains("1 tests, 0 failed")
+      assertThat(filtered.workerPids).isEqualTo(first.workerPids)
+      val enabled = project.build(test, "--rerun", "-Ppts=false")
+      assertWithMessage(enabled.output).that(enabled.output).contains("2 tests, 0 failed")
+      assertThat(enabled.workerPids).isNotEmpty()
+    } finally {
+      project.build(":lib:stopRobolectricDaemon")
+    }
+  }
 
   @Test
   fun `no matching tests do not start workers`() {

@@ -50,6 +50,13 @@ Keep using JUnit 4 and Robolectric dependencies as usual.
   enable them.
 - JUnit Platform, TestNG, JUnit categories, `--debug-jvm`, `forkEvery`, and Java agents use
   Gradle's normal test JVMs instead of persistent workers.
+- Library code that looks up project classes by name (`Class.forName`) binds them to the warm
+  loaders. When such a class holds state or changes (e.g. Hilt's generated
+  `TestComponentDataSupplier` lookups), the next run rebuilds the sandbox. Experimental:
+  `-Probolectric.daemon.rewriteClassForName=true` rewrites those library call sites to resolve
+  through the current project loader instead, keeping such runs to a project reload. Requires
+  Robolectric 4.17 or newer for sandboxed classes; outside the sandbox, classes from signed jars
+  are left unchanged.
 - Run `./gradlew :module:stopRobolectricDaemon` to stop a module's workers. `clean` removes their
   state, and idle workers exit after one hour.
 

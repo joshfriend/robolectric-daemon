@@ -154,6 +154,77 @@ class SandboxFunctionalTest {
   }
 
   @Test
+  fun `rewritten Class forName calls resolve current project classes without a full reload`() {
+    val project = DaemonProject().build()
+    val binder = DaemonProject.binderJar()
+    project
+      .file("lib/build.gradle")
+      .appendText("\ndependencies { testImplementation(files('${binder.absolutePath}')) }\n")
+    val constants = project.file("lib/src/main/kotlin/com/example/lib/Constants.kt")
+    constants.writeText("package com.example.lib\n\nconst val GREETING = \"hello\"\n")
+    project
+      .file("lib/src/main/kotlin/com/example/lib/Counter.kt")
+      .writeText("package com.example.lib\n\nobject Counter {\n  var count = 0\n}\n")
+    project
+      .file("lib/src/test/kotlin/com/example/lib/LookupTest.kt")
+      .writeText(
+        """
+        package com.example.lib
+
+        import binder.Binder
+        import org.junit.Assert.assertEquals
+        import org.junit.Assert.assertSame
+        import org.junit.Test
+        import org.junit.runner.RunWith
+        import org.robolectric.RobolectricTestRunner
+        import org.robolectric.annotation.Config
+
+        // Library code looking up project classes by name, as Hilt's TestComponentDataSupplier does.
+        fun lookUp() {
+          assertSame(Counter::class.java, Binder.load("com.example.lib.Counter"))
+          assertSame(Counter::class.java, Binder.loadFromCaller("com.example.lib.Counter"))
+          assertEquals(0, Counter.count++)
+          assertEquals(GREETING, Binder.field("com.example.lib.ConstantsKt", "GREETING"))
+        }
+
+        class LookupTest {
+          @Test fun lookup() = lookUp()
+        }
+
+        @RunWith(RobolectricTestRunner::class)
+        @Config(sdk = [34])
+        class SandboxLookupTest {
+          @Test fun lookup() = lookUp()
+        }
+        """
+          .trimIndent()
+      )
+    val rewrite = "-Probolectric.daemon.rewriteClassForName=true"
+    try {
+      val cold = project.build(test, rewrite)
+      assertWithMessage(cold.output).that(cold.output).contains("4 tests, 0 failed")
+
+      // Without the rewrite, binding the stateful Counter by name forces a full reload here.
+      project.write(PRODUCTION, production(1, member = "val unused = 1"))
+      val edited = project.build(test, rewrite)
+      assertWithMessage(edited.output).that(edited.output).contains("4 tests, 0 failed")
+      assertWithMessage(edited.output).that(edited.output).contains("reload=project")
+      assertWithMessage(edited.output).that(edited.output).doesNotContain("reload=full")
+      assertThat(edited.workerPids).isEqualTo(cold.workerPids)
+
+      // A changed class looked up by name is the new one, not a stale copy.
+      constants.writeText("package com.example.lib\n\nconst val GREETING = \"hello again\"\n")
+      val changed = project.build(test, rewrite)
+      assertWithMessage(changed.output).that(changed.output).contains("4 tests, 0 failed")
+      assertWithMessage(changed.output).that(changed.output).contains("reload=project")
+      assertWithMessage(changed.output).that(changed.output).doesNotContain("reload=full")
+    } finally {
+      project.build(":lib:stopRobolectricDaemon")
+      binder.parentFile.deleteRecursively()
+    }
+  }
+
+  @Test
   fun `one warm worker serves several SDKs and switches between them without stale classes`() {
     // The newest SDKs the fixture's Java 17 runs, plus an older one.
     val sdks = listOf(30, 33, 34, 35)

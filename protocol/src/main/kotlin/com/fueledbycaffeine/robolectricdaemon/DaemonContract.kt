@@ -6,6 +6,10 @@ object DaemonContract {
   const val REQUEST_PROPERTY = "robolectric.daemon.request"
   const val FORKS_PROPERTY = "robolectric.daemon.forks"
   const val LOCAL_PROPERTY = "robolectric.daemon.local"
+  /**
+   * Worker JVM property: rewrite library `Class.forName` calls to resolve via the project loader.
+   */
+  const val REWRITE_CLASS_FOR_NAME_PROPERTY = "robolectric.daemon.rewriteClassForName"
   const val WORKER_MAIN = "com.fueledbycaffeine.robolectricdaemon.WorkerMain"
   const val WORKER_DIRECTORY_PREFIX = "worker-"
   const val DURATIONS_FILE = "durations.properties"

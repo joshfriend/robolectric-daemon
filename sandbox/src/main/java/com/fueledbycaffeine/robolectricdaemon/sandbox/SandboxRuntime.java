@@ -57,6 +57,11 @@ public final class SandboxRuntime implements WorkerRuntime {
   }
 
   @Override
+  public byte[] rewriteForName(byte[] bytes) {
+    return ProjectClassLookup.ENABLED && asm ? ForNameRewriter.rewrite(bytes) : null;
+  }
+
+  @Override
   public List<String> references(byte[] bytes) {
     return BoundClasses.references(bytes);
   }

@@ -42,7 +42,7 @@ internal class DaemonSession(config: Properties) {
     sandbox.forEach { add("sandbox=${it.fileName}") }
     arguments.forEach { add("jvmArg=$it") }
     startup.forEach { (key, value) -> add("property $key=$value") }
-    add("environment=${launch.getProperty(Launch.ENVIRONMENT_IDENTITY)}")
+    add("environment=${launchEnvironmentDigest()}")
   }
   private val identity =
     digest(identityLines.joinToString("\n").toByteArray(StandardCharsets.UTF_8))
@@ -61,6 +61,7 @@ internal class DaemonSession(config: Properties) {
       classpath = paths(live.getProperty(Classpath.CLASSPATH)).map(Path::toString),
       projectEntries = paths(live.getProperty(Classpath.PROJECT_ENTRIES)).map(Path::toString),
       systemProperties = properties,
+      environment = environment,
       includes = emptyList(),
     )
 
@@ -86,6 +87,9 @@ internal class DaemonSession(config: Properties) {
       add(java)
       addAll(arguments)
       add("-XX:+StartAttachListener")
+      // Lets the worker swap the maps behind System.getenv() for each request.
+      add("--add-opens=java.base/java.lang=ALL-UNNAMED")
+      add("--add-opens=java.base/java.util=ALL-UNNAMED")
       startup.forEach { (key, value) -> add("-D$key=$value") }
       add("-Djava.io.tmpdir=${temporary.toAbsolutePath()}")
       add("-cp")
@@ -132,6 +136,16 @@ internal class DaemonSession(config: Properties) {
 
   private fun paths(value: String): List<Path> =
     if (value.isEmpty()) emptyList() else value.split(File.pathSeparator).map(Path::of)
+
+  /** Hashed so secrets in these variables aren't written to identity.txt. */
+  private fun launchEnvironmentDigest(): String {
+    val hash = sha256()
+    environment.filterKeys(Launch::isLaunchEnvironment).toSortedMap().forEach { (key, value) ->
+      hash.update(key)
+      hash.update(value)
+    }
+    return hash.digest().joinToString("") { "%02x".format(it) }
+  }
 
   private fun prefixed(prefix: String): Map<String, String> =
     launch

@@ -6,6 +6,8 @@ object DaemonContract {
   const val REQUEST_PROPERTY = "robolectric.daemon.request"
   const val FORKS_PROPERTY = "robolectric.daemon.forks"
   const val LOCAL_PROPERTY = "robolectric.daemon.local"
+  const val IDLE_TIMEOUT_PROPERTY = "robolectric.daemon.idleTimeoutSeconds"
+  const val DEFAULT_IDLE_TIMEOUT_SECONDS = 3600
   const val WORKER_MAIN = "com.fueledbycaffeine.robolectricdaemon.WorkerMain"
   const val WORKER_DIRECTORY_PREFIX = "worker-"
   const val DURATIONS_FILE = "durations.properties"
@@ -27,7 +29,17 @@ object DaemonContract {
     const val ARGUMENT_COUNT = "argumentCount"
     const val ARGUMENT_PREFIX = "argument."
     const val ENVIRONMENT_PREFIX = "environment."
-    const val ENVIRONMENT_IDENTITY = "environmentIdentity"
+
+    private val LAUNCH_ENVIRONMENT =
+      setOf("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "TZ", "LANG")
+    private val LAUNCH_ENVIRONMENT_PREFIXES = listOf("LC_", "LD_", "DYLD_", "MALLOC")
+
+    /**
+     * Whether the JVM or native loader reads [name] only at process startup. Changing one restarts
+     * the worker; every other variable is applied to the next request.
+     */
+    fun isLaunchEnvironment(name: String): Boolean =
+      name in LAUNCH_ENVIRONMENT || LAUNCH_ENVIRONMENT_PREFIXES.any(name::startsWith)
   }
 
   object Classpath {

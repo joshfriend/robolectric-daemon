@@ -27,10 +27,24 @@ internal class WorkerServer(
   private val state: Path,
   private val identity: String,
   private val token: String,
+  private val idleTimeout: Duration =
+    Duration.ofSeconds(
+      System.getProperty(
+          DaemonContract.IDLE_TIMEOUT_PROPERTY,
+          DaemonContract.DEFAULT_IDLE_TIMEOUT_SECONDS.toString(),
+        )
+        .toLong()
+    ),
 ) {
+  init {
+    require(idleTimeout.toMillis() in 1..Int.MAX_VALUE.toLong()) {
+      "Worker idle timeout must be between 1 and ${Int.MAX_VALUE} milliseconds"
+    }
+  }
+
   fun serve(onRun: (WorkerRunSession) -> Unit) {
     ServerSocket(0, 16, InetAddress.getLoopbackAddress()).use { server ->
-      server.soTimeout = IDLE_TIMEOUT.toMillis().toInt()
+      server.soTimeout = idleTimeout.toMillis().toInt()
       publishState(server.localPort)
       val watchdog = watchStateFile()
       try {
@@ -162,7 +176,6 @@ internal class WorkerServer(
 
   companion object {
     private val logger = Logger.getLogger(WorkerServer::class.java.name)
-    private val IDLE_TIMEOUT = Duration.ofHours(1)
     private const val REQUEST_TIMEOUT_MILLIS = 10000
     private const val STATE_POLL_MILLIS = 2000L
   }

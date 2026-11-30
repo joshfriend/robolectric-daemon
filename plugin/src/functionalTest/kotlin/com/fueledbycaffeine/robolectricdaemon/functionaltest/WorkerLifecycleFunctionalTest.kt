@@ -10,17 +10,101 @@ import com.fueledbycaffeine.robolectricdaemon.functionaltest.fixtures.build
 import com.fueledbycaffeine.robolectricdaemon.functionaltest.fixtures.buildAndFail
 import com.fueledbycaffeine.robolectricdaemon.functionaltest.fixtures.configurationCacheReused
 import com.fueledbycaffeine.robolectricdaemon.functionaltest.fixtures.file
+import com.fueledbycaffeine.robolectricdaemon.functionaltest.fixtures.gradleVersion
 import com.fueledbycaffeine.robolectricdaemon.functionaltest.fixtures.workerPids
 import com.fueledbycaffeine.robolectricdaemon.functionaltest.fixtures.write
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import java.util.jar.JarFile
+import org.gradle.testkit.runner.BuildResult
+import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.jupiter.api.Test
 
 class WorkerLifecycleFunctionalTest {
   private val test = ":lib:testDebugUnitTest"
   private val sync = ":lib:syncDebugUnitTestRobolectricClasspath"
+
+  @Test
+  fun `environment changes pass through to warm workers except launch-only variables`() {
+    val project = DaemonProject().build()
+    project
+      .file("lib/src/test/kotlin/com/example/lib/EnvironmentTest.kt")
+      .writeText(
+        """
+        package com.example.lib
+
+        import java.io.File
+        import org.junit.Assert.assertEquals
+        import org.junit.Test
+        import org.junit.runner.RunWith
+        import org.robolectric.RobolectricTestRunner
+        import org.robolectric.annotation.Config
+
+        @RunWith(RobolectricTestRunner::class)
+        @Config(sdk = [34])
+        class EnvironmentTest {
+          @Test fun environment() {
+            val expected = File("expected-probe.txt").readText().takeUnless { it == "<absent>" }
+            assertEquals(expected, System.getenv("PROBE"))
+          }
+        }
+        """
+          .trimIndent()
+      )
+    project
+      .file("lib/build.gradle")
+      .appendText(
+        """
+
+        def probeOverride = providers.gradleProperty('probeOverride')
+        tasks.withType(Test).configureEach {
+          if (probeOverride.present) environment('PROBE', probeOverride.get())
+        }
+        """
+          .trimIndent()
+      )
+    fun run(value: String?, override: String? = null, locale: String = "probe"): BuildResult {
+      project.file("lib/expected-probe.txt").writeText(override ?: value ?: "<absent>")
+      val environment =
+        System.getenv().toMutableMap().apply {
+          remove("PROBE")
+          if (value != null) put("PROBE", value)
+          put("LC_DAEMON_PROBE", locale)
+        }
+      val arguments =
+        mutableListOf(
+          test,
+          "--tests",
+          "*EnvironmentTest",
+          "--rerun",
+          "-Probolectric.daemon=true",
+          "--stacktrace",
+        )
+      if (override != null) arguments += "-PprobeOverride=$override"
+      return GradleRunner.create()
+        .withProjectDir(project.rootDir)
+        .withGradleVersion(gradleVersion.version)
+        .withEnvironment(environment)
+        .withArguments(arguments)
+        .build()
+        .also {
+          assertWithMessage(it.output).that(it.output).contains("1 tests, 0 failed")
+          assertThat(it.workerPids).hasSize(1)
+        }
+    }
+    try {
+      val first = run("one")
+      for (result in listOf(run("two"), run(null), run("one", "override"), run("one"))) {
+        assertThat(result.workerPids).isEqualTo(first.workerPids)
+        assertThat(result.output).doesNotContain("Restarting Robolectric test worker")
+      }
+      assertThat(run("one", locale = "changed").workerPids.intersect(first.workerPids)).isEmpty()
+      assertThat(project.file("$STATE/worker-1/identity.txt").readText()).doesNotContain("override")
+    } finally {
+      project.build(":lib:stopRobolectricDaemon")
+    }
+  }
 
   @Test
   fun `reuses warm workers across edits and reports like a forked test JVM`() {
@@ -205,7 +289,7 @@ class WorkerLifecycleFunctionalTest {
       assertWithMessage(identity).that(identity).contains("property late.prop=yes")
       assertWithMessage(identity).that(identity).doesNotContain("roborazzi.")
       assertWithMessage(identity).that(identity).doesNotContain("org.gradle.")
-      assertWithMessage(identity).that(identity).doesNotContain("robolectric.daemon.")
+      assertWithMessage(identity).that(identity).doesNotContain("property robolectric.daemon.")
 
       // Neither a rerun nor a different roborazzi.* mode restarts the worker.
       val verify = project.build(test, "--tests", filter, "--rerun", "-Pmode=verify")
@@ -229,6 +313,32 @@ class WorkerLifecycleFunctionalTest {
             .readText()
         )
         .contains("recorded revision")
+    } finally {
+      project.build(":lib:stopRobolectricDaemon")
+    }
+  }
+
+  @Test
+  fun `configured idle timeout retires workers`() {
+    val project = DaemonProject().build()
+    try {
+      val result = project.build(test, "--rerun", "-Probolectric.daemon.idleTimeoutSeconds=1")
+      assertThat(result.workerPids).isNotEmpty()
+      val deadline = System.nanoTime() + 10_000_000_000L
+      while (
+        result.workerPids.any { ProcessHandle.of(it).map(ProcessHandle::isAlive).orElse(false) } &&
+          System.nanoTime() < deadline
+      ) {
+        Thread.sleep(100)
+      }
+      for (pid in result.workerPids) {
+        assertWithMessage("worker $pid did not retire after idle timeout")
+          .that(ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false))
+          .isFalse()
+      }
+      val invalid =
+        project.buildAndFail(test, "--rerun", "-Probolectric.daemon.idleTimeoutSeconds=0")
+      assertThat(invalid.output).contains("robolectric.daemon.idleTimeoutSeconds must be between")
     } finally {
       project.build(":lib:stopRobolectricDaemon")
     }

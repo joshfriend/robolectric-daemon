@@ -51,7 +51,8 @@ Keep using JUnit 4 and Robolectric dependencies as usual.
 - JUnit Platform, TestNG, JUnit categories, `--debug-jvm`, `forkEvery`, and Java agents use
   Gradle's normal test JVMs instead of persistent workers.
 - Run `./gradlew :module:stopRobolectricDaemon` to stop a module's workers. `clean` removes their
-  state, and idle workers exit after one hour.
+  state, and idle workers exit after one hour. Set
+  `-Probolectric.daemon.idleTimeoutSeconds=300` to change the idle timeout.
 
 The plugin is intended for repeated test runs; the first run still has to start the workers and
 load Robolectric.

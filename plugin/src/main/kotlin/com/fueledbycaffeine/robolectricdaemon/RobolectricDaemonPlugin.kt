@@ -103,20 +103,7 @@ class RobolectricDaemonPlugin : Plugin<Project> {
       .files(workerClasspath.runtime, workerClasspath.sandbox, workerClasspath.engine)
       .withPropertyName("robolectricDaemonRuntime")
       .withPathSensitivity(PathSensitivity.NONE)
-    val active = enabled.get()
-    if (!active) return
-    val options = test.options
-    if (
-      options !is JUnitOptions ||
-        options.includeCategories.isNotEmpty() ||
-        options.excludeCategories.isNotEmpty()
-    ) {
-      test.logger.info(
-        "Not using the Robolectric worker for {}: not uncategorized JUnit 4",
-        test.path,
-      )
-      return
-    }
+    if (!enabled.get() || useStockRunner(test)) return
     test.classpath = workerClasspath.engine.plus(originalClasspath)
     test.useJUnitPlatform { it.includeEngines(DaemonContract.ENGINE_ID) }
     test.testLogging.showStandardStreams = true
@@ -127,8 +114,34 @@ class RobolectricDaemonPlugin : Plugin<Project> {
         test.inputs.files,
         workerClasspath.runtime,
         workerClasspath.sandbox,
+        test.project.providers
+          .gradleProperty(DaemonContract.IDLE_TIMEOUT_PROPERTY)
+          .map { value ->
+            val seconds = value.toIntOrNull()
+            require(seconds != null && seconds in 1..Int.MAX_VALUE / 1000) {
+              "${DaemonContract.IDLE_TIMEOUT_PROPERTY} must be between 1 and ${Int.MAX_VALUE / 1000}"
+            }
+            seconds
+          }
+          .orElse(DaemonContract.DEFAULT_IDLE_TIMEOUT_SECONDS),
       )
     test.jvmArgumentProviders.add(arguments)
     test.doFirst(ConfigureBridgeExecution(arguments))
+  }
+
+  private fun useStockRunner(test: Test): Boolean {
+    val options = test.options
+    return when {
+      options !is JUnitOptions ||
+        options.includeCategories.isNotEmpty() ||
+        options.excludeCategories.isNotEmpty() -> {
+        test.logger.info(
+          "Not using the Robolectric worker for {}: not uncategorized JUnit 4",
+          test.path,
+        )
+        true
+      }
+      else -> false
+    }
   }
 }

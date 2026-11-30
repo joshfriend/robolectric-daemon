@@ -33,6 +33,11 @@ class RobolectricDaemonPlugin : Plugin<Project> {
             }
             .map { !it }
         )
+    val rewriteClassForName =
+      providers
+        .gradleProperty(DaemonContract.REWRITE_CLASS_FOR_NAME_PROPERTY)
+        .map { it == "true" }
+        .orElse(false)
     val stateDirectory = project.layout.buildDirectory.dir("robolectric-daemon")
     val workerClasspath = WorkerClasspath.create(project, enabled)
     project.tasks.register("stopRobolectricDaemon", StopDaemonTask::class.java) { task ->
@@ -46,7 +51,14 @@ class RobolectricDaemonPlugin : Plugin<Project> {
         val hostTests = (variant as? HasHostTests)?.hostTests.orEmpty()
         val unitTest = hostTests[HostTestBuilder.UNIT_TEST_TYPE]
         if (unitTest != null) {
-          project.register(variant.name, unitTest, stateDirectory, enabled, workerClasspath)
+          project.register(
+            variant.name,
+            unitTest,
+            stateDirectory,
+            enabled,
+            workerClasspath,
+            rewriteClassForName,
+          )
         }
       }
     }
@@ -58,6 +70,7 @@ class RobolectricDaemonPlugin : Plugin<Project> {
     stateDirectory: Provider<Directory>,
     enabled: Provider<Boolean>,
     workerClasspath: WorkerClasspath,
+    rewriteClassForName: Provider<Boolean>,
   ) {
     val project = this
     val suffix = variantName.replaceFirstChar(Char::uppercaseChar) + "UnitTest"
@@ -81,7 +94,7 @@ class RobolectricDaemonPlugin : Plugin<Project> {
     hostTest.configureTestTask { test ->
       val originalClasspath = test.classpath
       testClasspath.from(originalClasspath)
-      install(test, sync, directory, enabled, workerClasspath)
+      install(test, sync, directory, enabled, workerClasspath, rewriteClassForName)
     }
   }
 
@@ -91,6 +104,7 @@ class RobolectricDaemonPlugin : Plugin<Project> {
     directory: Provider<Directory>,
     enabled: Provider<Boolean>,
     workerClasspath: WorkerClasspath,
+    rewriteClassForName: Provider<Boolean>,
   ) {
     // Keep engine-only dependencies out of the Robolectric base loader.
     val originalClasspath = test.classpath
@@ -127,6 +141,7 @@ class RobolectricDaemonPlugin : Plugin<Project> {
         test.inputs.files,
         workerClasspath.runtime,
         workerClasspath.sandbox,
+        rewriteClassForName,
       )
     test.jvmArgumentProviders.add(arguments)
     test.doFirst(ConfigureBridgeExecution(arguments))

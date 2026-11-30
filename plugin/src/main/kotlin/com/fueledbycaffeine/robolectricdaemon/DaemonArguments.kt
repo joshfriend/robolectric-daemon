@@ -11,6 +11,7 @@ import org.gradle.api.file.FileCollection
 import org.gradle.api.file.RegularFile
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.Classpath
+import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.PathSensitive
@@ -25,6 +26,7 @@ internal class DaemonArguments(
   @get:Internal val runtimeInputs: FileCollection,
   @get:Classpath val worker: FileCollection,
   @get:Classpath val sandbox: FileCollection,
+  @get:Input val rewriteClassForName: Provider<Boolean>,
 ) : CommandLineArgumentProvider {
   override fun asArguments(): Iterable<String> {
     val directory = directory.get().asFile
@@ -44,7 +46,12 @@ internal class DaemonArguments(
     val properties = Properties()
     properties.setProperty(Launch.JAVA, test.javaLauncher.get().executablePath.asFile.absolutePath)
     properties.setProperty(Launch.WORKING_DIRECTORY, test.workingDir.canonicalPath)
-    val arguments = test.allJvmArgs.filterNot { it.startsWith("-D") }
+    val arguments =
+      test.allJvmArgs.filterNot { it.startsWith("-D") } +
+        listOfNotNull(
+          "-D${DaemonContract.REWRITE_CLASS_FOR_NAME_PROPERTY}=true"
+            .takeIf { rewriteClassForName.get() }
+        )
     properties.setProperty(Launch.ARGUMENT_COUNT, arguments.size.toString())
     arguments.forEachIndexed { index, value ->
       properties.setProperty("${Launch.ARGUMENT_PREFIX}$index", value)

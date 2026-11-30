@@ -1,5 +1,6 @@
 package com.fueledbycaffeine.robolectricdaemon.sandbox;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
@@ -65,6 +66,9 @@ public final class ProjectAwareSandboxClassLoader extends AndroidSandbox.SdkSand
     if (name.equals(ProjectContext.class.getName())) {
       return ProjectContext.class;
     }
+    if (name.equals(ProjectClassLookup.class.getName())) {
+      return ProjectClassLookup.class;
+    }
     ProjectLoader loader = projectLoader();
     if (loader != null
         && !PINNED.contains(name)
@@ -74,6 +78,31 @@ public final class ProjectAwareSandboxClassLoader extends AndroidSandbox.SdkSand
       return loader.loadClass(name);
     }
     return super.loadClass(name, resolve);
+  }
+
+  /**
+   * Robolectric asks this for every acquired class that isn't in android-all, i.e. library and
+   * test-support classes, before reading the plain class file. Classes calling {@code
+   * Class.forName} are returned rewritten so the lookup goes through the current project loader
+   * (see {@link ProjectClassLookup}). This hook only exists in Robolectric 4.17 and newer.
+   */
+  @Override
+  protected InputStream getClassBytesFromAlternateClassLoader(String classResName) {
+    if (!ProjectClassLookup.ENABLED) {
+      return null;
+    }
+    try (InputStream input = super.getResourceAsStream(classResName)) {
+      if (input == null) {
+        return null;
+      }
+      byte[] rewritten = ForNameRewriter.rewrite(input.readAllBytes());
+      if (rewritten == null) {
+        return null;
+      }
+      return new ByteArrayInputStream(rewritten);
+    } catch (IOException e) {
+      return null;
+    }
   }
 
   /**

@@ -29,6 +29,13 @@ internal class WorkerBase(
       }
       providers.single()
     }
+
+  init {
+    if (java.lang.Boolean.getBoolean(DaemonContract.REWRITE_CLASS_FOR_NAME_PROPERTY)) {
+      loader.rewriter = { runtime.rewriteForName(it) }
+    }
+  }
+
   private val pinned = runtime.pinnedClasses()
   private var statefulBound: List<String> = emptyList()
   private var boundDigests: Map<String, String> = emptyMap()

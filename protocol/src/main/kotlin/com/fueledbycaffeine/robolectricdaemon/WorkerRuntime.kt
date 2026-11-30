@@ -28,4 +28,7 @@ interface WorkerRuntime {
   fun isConstantOnly(bytes: ByteArray): Boolean
 
   fun references(bytes: ByteArray): List<String>
+
+  /** Returns [bytes] with `Class.forName` calls redirected to the project loader, or null. */
+  fun rewriteForName(bytes: ByteArray): ByteArray?
 }

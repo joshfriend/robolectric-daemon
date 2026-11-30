@@ -135,6 +135,10 @@ class DaemonProject : AbstractGradleProject() {
           public static Class<?> load(String className) throws Exception {
             return Class.forName(className, true, Binder.class.getClassLoader());
           }
+
+          public static Class<?> loadFromCaller(String className) throws Exception {
+            return Class.forName(className);
+          }
         }
         """
           .trimIndent()

@@ -3,7 +3,8 @@
 kotlin = "2.4.10"
 # AGP API compiled against: the oldest supported AGP.
 agp = "9.3.0"
-# Robolectric API the sandbox classes compile against; they only use APIs unchanged since 4.11.
+# Robolectric API the sandbox classes compile against; they only use APIs unchanged since 4.11,
+# except the optional Class.forName rewrite hook, which 4.17 added and older versions never call.
 robolectric = "4.17"
 detekt = "2.0.0-alpha.6"
 junit4 = "4.13.2"

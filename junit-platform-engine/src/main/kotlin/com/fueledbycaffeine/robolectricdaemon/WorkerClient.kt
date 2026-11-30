@@ -47,6 +47,7 @@ object WorkerClient {
     val classpath: List<String>,
     val projectEntries: List<String>,
     val systemProperties: Map<String, String>,
+    val environment: Map<String, String>,
     val includes: List<String>,
   )
 
@@ -111,6 +112,7 @@ object WorkerClient {
           .addAllClasspath(request.classpath)
           .addAllProjectEntries(request.projectEntries)
           .putAllSystemProperties(request.systemProperties)
+          .putAllEnvironment(request.environment)
           .addAllIncludes(request.includes)
       val message =
         ClientMessage.newBuilder().setToken(worker.getProperty(Worker.TOKEN)).setRun(run)

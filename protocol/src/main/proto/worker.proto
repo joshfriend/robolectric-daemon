@@ -28,6 +28,8 @@ message RunRequest {
   repeated string project_entries = 4;
   map<string, string> system_properties = 5;
   repeated string includes = 6;
+  // The test task's complete environment, applied to System.getenv() for this request only.
+  map<string, string> environment = 9;
 }
 
 // An empty group marks the end of the shared scheduling queue.
